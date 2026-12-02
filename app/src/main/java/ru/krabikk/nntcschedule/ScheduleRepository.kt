@@ -233,7 +233,8 @@ object ScheduleRepository {
                 var selectedGroupChanges: GroupScheduleChangeSet? = null
                 try {
                     onStatus("Обновляю каталог групп...")
-                    selectedGroupChanges = GroupScheduleStore.refresh(context, pdfData.items).selectedChanges
+                    selectedGroupChanges = GroupScheduleStore.refresh(context, pdfData.items, pdfData.rowRules)
+                        .selectedChanges
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (e: Exception) {
@@ -260,7 +261,8 @@ object ScheduleRepository {
                 onStatus("Распознаю таблицу для группы ${ScheduleTableParser.TARGET_GROUP}...")
                 val extraction = ScheduleTableParser.parse(
                     items = pdfData.items,
-                    documentText = pdfData.text
+                    documentText = pdfData.text,
+                    rowRules = pdfData.rowRules
                 )
                 extraction.warnings.forEach { Log.w("ScheduleTableParser", it) }
                 if (!extraction.isValid) {
@@ -889,7 +891,7 @@ object ScheduleRepository {
     // Сравнение двух полных расписаний
     // =========================================================================
 
-    private fun areSchedulesEqual(
+    internal fun areSchedulesEqual(
         oldLessons: List<ScheduleEntity>,
         newLessons: List<ScheduleEntity>
     ): Boolean {

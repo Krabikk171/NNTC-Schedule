@@ -1,6 +1,8 @@
 package ru.krabikk.nntcschedule
 
 import android.util.Log
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -56,7 +58,8 @@ data class VisualLine(
 //
 data class PdfParseResult(
     val text: String,
-    val items: List<PdfTextItem>
+    val items: List<PdfTextItem>,
+    val rowRules: List<PdfRowRule> = emptyList()
 )
 
 
@@ -209,7 +212,8 @@ object PdfParser {
                         text,
 
                     items =
-                        items
+                        items,
+                    rowRules = stripper.rowRules.toList()
                 )
             }
         }
@@ -591,6 +595,22 @@ object PdfParser {
         private var currentPage =
             0
 
+        private val rules = PdfRuleCollector()
+        val rowRules: List<PdfRowRule> get() = rules.rowRules
+
+        override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
+            if (rules.accepts(operator.name)) {
+                rules.process(operator.name, operands) { x, y ->
+                    val matrix = graphicsState.currentTransformationMatrix
+                    PdfRulePoint(
+                        matrix.scaleX * x + matrix.shearX * y + matrix.translateX,
+                        matrix.shearY * x + matrix.scaleY * y + matrix.translateY
+                    )
+                }
+            }
+            super.processOperator(operator, operands)
+        }
+
 
         override fun startPage(
             page: PDPage?
@@ -602,6 +622,8 @@ object PdfParser {
 
 
             currentPage++
+            val crop = page?.takeIf { it.rotation == 0 }?.cropBox
+            rules.startPage(currentPage, crop?.lowerLeftX ?: 0f, crop?.upperRightY)
         }
 
 

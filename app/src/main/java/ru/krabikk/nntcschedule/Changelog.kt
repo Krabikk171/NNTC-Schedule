@@ -13,6 +13,14 @@ object Changelog {
     val versions =
         listOf(
             ChangelogVersion(
+                version = "3.1.2",
+                title = "Исправление разбора строк расписания",
+                changes = listOf(
+                    "При разборе PDF учитываются линии таблицы, чтобы текст и подгруппы соседней строки не попадали в расписание.",
+                    "Ошибочно сохранённые занятия исправляются при очередной успешной синхронизации, пока эти даты есть в PDF."
+                )
+            ),
+            ChangelogVersion(
                 version = "3.1.1",
                 title = "Обновления приложения и уточнения расписания",
                 changes = listOf(
@@ -511,5 +519,5 @@ object Changelog {
 
 
     const val CURRENT_VERSION =
-        "3.1.1"
+        "3.1.2"
 }

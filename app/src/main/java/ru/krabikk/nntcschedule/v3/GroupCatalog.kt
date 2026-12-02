@@ -1,6 +1,7 @@
 package ru.krabikk.nntcschedule.v3
 
 import ru.krabikk.nntcschedule.PdfTextItem
+import ru.krabikk.nntcschedule.PdfRowRule
 import ru.krabikk.nntcschedule.ParsedDay
 import ru.krabikk.nntcschedule.ParsedLesson
 import java.util.Locale
@@ -109,12 +110,12 @@ object GroupCatalog {
         return found.sortedWith(compareBy<String> { it.firstOrNull()?.digitToIntOrNull() ?: 99 }.thenBy { it })
     }
 
-    fun analyze(items: List<PdfTextItem>): Report {
+    fun analyze(items: List<PdfTextItem>, rowRules: List<PdfRowRule> = emptyList()): Report {
         val names = discoverGroups(items)
         val candidateResults = names.associateWith { group ->
             // Строгое поведение рабочего 3.0.0 НЕ меняется: используем
             // особый диагностический режим, позволяющий обнаружить дефекты.
-            ExperimentalGroupTableParser.parse(items = items, group = group, strict = false)
+            ExperimentalGroupTableParser.parse(items = items, group = group, strict = false, rowRules = rowRules)
         }
         val groups = names.map { name ->
             val parsed = candidateResults.getValue(name)

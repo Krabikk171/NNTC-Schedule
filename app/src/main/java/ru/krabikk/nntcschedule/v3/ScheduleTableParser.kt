@@ -3,6 +3,8 @@ package ru.krabikk.nntcschedule.v3
 import ru.krabikk.nntcschedule.ParsedDay
 import ru.krabikk.nntcschedule.ParsedLesson
 import ru.krabikk.nntcschedule.PdfTextItem
+import ru.krabikk.nntcschedule.PdfRowRule
+import ru.krabikk.nntcschedule.findPdfRowRule
 import java.text.SimpleDateFormat
 import java.util.GregorianCalendar
 import java.util.Locale
@@ -68,7 +70,7 @@ object ScheduleTableParser {
      * следующей странице без нового заголовка даты. Поэтому сначала режем
      * страницу на секции по ЗАГОЛОВКАМ ДАТ, а затем ищем группы внутри секций.
      */
-    fun parse(items: List<PdfTextItem>, documentText: String = "", group: String = TARGET_GROUP, strict: Boolean = true): ParseResult {
+    fun parse(items: List<PdfTextItem>, documentText: String = "", group: String = TARGET_GROUP, strict: Boolean = true, rowRules: List<PdfRowRule> = emptyList()): ParseResult {
         if (items.isEmpty()) return ParseResult(emptyList(), emptyList(), "PDF не содержит извлекаемого текста.")
         val warnings = mutableListOf<String>()
         val pages = items.filter { it.text.isNotEmpty() }.groupBy { it.page }.toSortedMap()
@@ -81,6 +83,7 @@ object ScheduleTableParser {
         val bellsByDate = mutableMapOf<String, Map<Int, String>>()
         val expected = compact(group)
 
+        val rulesByPage = rowRules.groupBy { it.page }
         for ((pageNumber, pageItems) in pages) {
             val pageLines = toLines(pageItems)
             // Ищем КАЖДЫЙ заголовок внутри страницы, а не только первый.
@@ -117,6 +120,7 @@ object ScheduleTableParser {
             for ((header, top, bottom) in sections) {
                 val sectionItems = pageItems.filter { it.y >= top && it.y < bottom }
                 if (sectionItems.isEmpty()) continue
+                val sectionRules = rulesByPage[pageNumber].orEmpty().filter { it.y in top..bottom }
                 collected.putIfAbsent(header.date, ParsedDay(header.date, header.weekday, emptyList()))
                 val lines = toLines(sectionItems)
                 val allGroups = locateGroups(lines, sectionItems)
@@ -125,7 +129,7 @@ object ScheduleTableParser {
                 // Это не повод считать всю дату ошибочной: она может быть далее.
                 if (targets.isEmpty()) continue
                 groupDates += header.date
-                val columns = locateColumns(lines, sectionItems, allGroups)
+                val columns = locateColumns(lines, sectionItems, allGroups, sectionRules)
                 if (columns.size != 6) {
                     failedRows += targets.size
                     warnings += "${header.date}: не найдены 6 столбцов времени (обнаружено ${columns.size})"
@@ -137,7 +141,7 @@ object ScheduleTableParser {
                 val rowGap = typicalRowGap(allGroups)
                 val parsedLessons = mutableListOf<ParsedLesson>()
                 for (anchor in targets) {
-                    val rowItems = isolateRow(sectionItems, allGroups, anchor, rowGap)
+                    val rowItems = isolateRow(sectionItems, allGroups, anchor, rowGap, sectionRules)
                     val lessons = columns.mapNotNull { column ->
                         val nextX = columns.firstOrNull { it.startX > column.startX + 2f }?.startX ?: Float.MAX_VALUE
                         val left = column.startX - 3f
@@ -359,15 +363,21 @@ object ScheduleTableParser {
         return gaps.getOrNull(gaps.size / 2)?.coerceIn(14f, 100f) ?: 55f
     }
 
-    private fun isolateRow(items: List<PdfTextItem>, groups: List<GroupAnchor>, target: GroupAnchor, rowGap: Float): List<PdfTextItem> {
+    private fun isolateRow(items: List<PdfTextItem>, groups: List<GroupAnchor>, target: GroupAnchor, rowGap: Float, rules: List<PdfRowRule>): List<PdfTextItem> {
         val before = groups.filter { it.y < target.y - Y_TOLERANCE }.maxByOrNull { it.y }
         val after = groups.filter { it.y > target.y + Y_TOLERANCE }.minByOrNull { it.y }
         val top = before?.let { (it.y + target.y) / 2f } ?: target.y - rowGap / 2f
         val bottom = after?.let { (it.y + target.y) / 2f } ?: target.y + rowGap / 2f
-        return items.filter { it.y >= top && it.y < bottom }
+        // Adjacent rows may have different heights. Prefer the actual table rulings
+        // crossing the group cell to a midpoint between text baselines.
+        val ruledTop = findPdfRowRule(rules, target.x, before?.y ?: target.y - max(30f, rowGap),
+            target.y, target.y)
+        val ruledBottom = findPdfRowRule(rules, target.x, target.y,
+            after?.y ?: target.y + max(30f, rowGap), target.y)
+        return items.filter { it.y >= (ruledTop ?: top) && it.y < (ruledBottom ?: bottom) }
     }
 
-    private fun locateColumns(lines: List<TextLine>, items: List<PdfTextItem>, groups: List<GroupAnchor>): List<Column> {
+    private fun locateColumns(lines: List<TextLine>, items: List<PdfTextItem>, groups: List<GroupAnchor>, rules: List<PdfRowRule>): List<Column> {
         // В таблице колонки расположены так:
         // [ВРЕМЯ] [КАБИНЕТ] [ПРЕДМЕТ / ПРЕПОДАВАТЕЛЬ] x 6.
         // Положение надписи «N пара» соответствует третьей части колонки.
@@ -378,7 +388,7 @@ object ScheduleTableParser {
             headerRegex.findAll(mapped.text).forEach { headerNumbers += it.groupValues[1].toInt() }
         }
         val rowGap = typicalRowGap(groups)
-        val rowItems = groups.flatMap { isolateRow(items, groups, it, rowGap) }.distinct()
+        val rowItems = groups.flatMap { isolateRow(items, groups, it, rowGap, rules) }.distinct()
         val groupArea = items.minOfOrNull { it.x } ?: 0f
         val timeAnchors = mutableListOf<TimeAnchor>()
         for (line in toLines(rowItems)) {

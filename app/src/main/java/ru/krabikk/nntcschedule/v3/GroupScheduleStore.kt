@@ -2,6 +2,7 @@ package ru.krabikk.nntcschedule.v3
 
 import android.content.Context
 import ru.krabikk.nntcschedule.PdfTextItem
+import ru.krabikk.nntcschedule.PdfRowRule
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,8 +18,10 @@ object GroupScheduleStore {
         val selectedChanges: GroupScheduleChangeSet? = null
     )
 
-    suspend fun refresh(context: Context, items: List<PdfTextItem>): ImportSummary {
-        val report = withContext(Dispatchers.Default) { GroupCatalog.analyze(items) }
+    suspend fun refresh(
+        context: Context, items: List<PdfTextItem>, rowRules: List<PdfRowRule> = emptyList()
+    ): ImportSummary {
+        val report = withContext(Dispatchers.Default) { GroupCatalog.analyze(items, rowRules) }
         // A malformed PDF, empty document or broken layout must not replace the cache.
         require(GroupCatalogImportPolicy.mayReplace(report.groups.size, report.lessonCount, report.cleanCount)) {
             "Новый PDF содержит слишком много ошибок распознавания: " +

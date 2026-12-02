@@ -73,7 +73,7 @@ fun GroupCatalogDiagnosticsCard() {
                     }
                     PDFBoxResourceLoader.init(context.applicationContext)
                     val parsed = PdfParser.parse(bytes)
-                    GroupCatalog.analyze(parsed.items)
+                    GroupCatalog.analyze(parsed.items, parsed.rowRules)
                 }
                 // Пустой/ошибочный результат нельзя выдавать за успешный каталог.
                 if (data.groups.isEmpty() || data.lessonCount == 0) {
